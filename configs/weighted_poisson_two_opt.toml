@@ -1,0 +1,10 @@
+# Best for: plotter-style line drawings with pleasant dot placement and a cleaner route.
+# Not ideal for: very high point counts in quick previews, because 2-opt costs time.
+
+points = 12000
+
+[stipple.weighted_poisson]
+poisson_attempts = 24
+
+[render.route.two_opt]
+passes = 4

@@ -1,0 +1,11 @@
+# Best for: crisp newspaper/computer-style dithering with strong tonal texture.
+# Not ideal for: organic stipple spacing, because the pattern can look pixel-structured.
+
+points = 25000
+
+[stipple.floyd_steinberg]
+threshold = 128.0
+scale = 1
+
+[render.route.two_opt]
+passes = 8

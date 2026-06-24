@@ -1,0 +1,9 @@
+# Best for: faces, contours, and feature-heavy images where edges matter.
+# Not ideal for: the shortest possible route; nearest-neighbor is faster but less polished than 2-opt.
+
+points = 20000
+
+[stipple.edge_weighted]
+edge_bias = 0.75
+
+[render.route.nearest_neighbor]

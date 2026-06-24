@@ -1,0 +1,10 @@
+# Best for: smooth portrait-like stippling where dots should settle into even clusters.
+# Not ideal for: fast iteration, because Lloyd relaxation is slower than direct sampling.
+
+points = 10000
+
+[stipple.voronoi_relaxed]
+iterations = 6
+
+[render.route.two_opt]
+passes = 6

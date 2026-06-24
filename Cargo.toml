@@ -1,0 +1,13 @@
+[package]
+name = "wayfinder"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[[bench]]
+name = "routing_performance"
+harness = false

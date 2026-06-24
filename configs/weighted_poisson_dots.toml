@@ -1,0 +1,9 @@
+# Best for: clean standalone stipple artwork with smooth blue-noise spacing.
+# Not ideal for: single-line plotter paths, because this renders dots only.
+
+points = 12000
+
+[stipple.weighted_poisson]
+poisson_attempts = 28
+
+[render.dots]
