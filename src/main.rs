@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use wayfinder::{
-    RenderConfig, load_config, render_stipple_image, render_stipple_route, stipple_from_luma,
+    RenderConfig, load_config, overlay_stipple_images, render_stipple_image,
+    render_stipple_left_to_right_line, render_stipple_route, stipple_from_luma,
 };
 
 #[derive(Debug)]
@@ -28,14 +29,25 @@ fn run(args: impl IntoIterator<Item = String>) -> Result<(), Box<dyn std::error:
     let cli = Cli::parse(args)?;
     let config = load_config(&cli.config_file)?;
     let image = image::open(&cli.input_image)?.to_luma8();
-    let points = stipple_from_luma(&image, config.stipple)?;
+    let layer_outputs = config
+        .layers
+        .into_iter()
+        .map(|layer| {
+            let points = stipple_from_luma(&image, layer.stipple)?;
+            let output = match layer.render {
+                RenderConfig::Dots => render_stipple_image(&points, image.width(), image.height()),
+                RenderConfig::Route(route_options) => {
+                    render_stipple_route(&points, image.width(), image.height(), route_options)
+                }
+                RenderConfig::LeftToRightLine => {
+                    render_stipple_left_to_right_line(&points, image.width(), image.height())
+                }
+            };
 
-    let output = match config.render {
-        RenderConfig::Dots => render_stipple_image(&points, image.width(), image.height()),
-        RenderConfig::Route(route_options) => {
-            render_stipple_route(&points, image.width(), image.height(), route_options)
-        }
-    };
+            Ok::<_, Box<dyn std::error::Error>>(output)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let output = overlay_stipple_images(&layer_outputs, image.width(), image.height());
 
     output.save(cli.output_image)?;
 

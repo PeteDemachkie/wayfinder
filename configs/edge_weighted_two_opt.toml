@@ -1,8 +1,9 @@
-points = 20000
+points = 50000
 
 [stipple.edge_weighted]
-edge_bias = 1.0
+edge_bias = 0.2
 
+[render.dots]
 
-[render.route.two_opt]
-passes = 10
+# [render.route.two_opt]
+# passes = 15

@@ -9,13 +9,21 @@ use crate::stipple::{StippleMethod, StippleOptions};
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     pub stipple: StippleOptions,
+    pub layers: Vec<LayerConfig>,
     pub render: RenderConfig,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenderConfig {
     Dots,
     Route(RouteOptions),
+    LeftToRightLine,
+}
+
+#[derive(Debug, Clone)]
+pub struct LayerConfig {
+    pub stipple: StippleOptions,
+    pub render: RenderConfig,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +108,19 @@ struct RawAppConfig {
     points: usize,
     #[serde(default = "default_seed")]
     seed: u64,
+    stipple: Option<RawStippleConfig>,
+    render: Option<RawRenderConfig>,
+    #[serde(default)]
+    layers: Vec<RawLayerConfig>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLayerConfig {
+    #[serde(default = "default_points")]
+    points: usize,
+    #[serde(default = "default_seed")]
+    seed: u64,
     stipple: RawStippleConfig,
     render: RawRenderConfig,
 }
@@ -118,6 +139,7 @@ struct RawStippleConfig {
 struct RawRenderConfig {
     dots: Option<EmptyConfig>,
     route: Option<RawRouteConfig>,
+    left_to_right_line: Option<EmptyConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -142,16 +164,74 @@ impl TryFrom<RawAppConfig> for AppConfig {
     type Error = ConfigError;
 
     fn try_from(raw: RawAppConfig) -> Result<Self, Self::Error> {
-        if raw.points == 0 {
+        let has_top_level_strategy = raw.stipple.is_some() || raw.render.is_some();
+
+        if has_top_level_strategy && !raw.layers.is_empty() {
             return Err(ConfigError::Invalid(
-                "points must be greater than zero".to_string(),
+                "config must use either top-level stipple/render or [[layers]], not both"
+                    .to_string(),
             ));
         }
 
-        let stipple = raw.stipple.try_into_options(raw.points, raw.seed)?;
-        let render = raw.render.try_into_render()?;
+        let layers = if raw.layers.is_empty() {
+            if raw.points == 0 {
+                return Err(ConfigError::Invalid(
+                    "points must be greater than zero".to_string(),
+                ));
+            }
 
-        Ok(Self { stipple, render })
+            let stipple = raw
+                .stipple
+                .ok_or_else(|| {
+                    ConfigError::Invalid(
+                        "config must contain a [stipple.*] strategy or [[layers]]".to_string(),
+                    )
+                })?
+                .try_into_options(raw.points, raw.seed)?;
+            let render = raw
+                .render
+                .ok_or_else(|| {
+                    ConfigError::Invalid(
+                        "config must contain a [render.*] strategy or [[layers]]".to_string(),
+                    )
+                })?
+                .try_into_render()?;
+
+            vec![LayerConfig { stipple, render }]
+        } else {
+            raw.layers
+                .into_iter()
+                .enumerate()
+                .map(|(index, layer)| layer.try_into_layer(index))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        let render = if layers.len() == 1 {
+            layers[0].render.clone()
+        } else {
+            RenderConfig::Dots
+        };
+        let stipple = layers[0].stipple;
+
+        Ok(Self {
+            stipple,
+            layers,
+            render,
+        })
+    }
+}
+
+impl RawLayerConfig {
+    fn try_into_layer(self, index: usize) -> Result<LayerConfig, ConfigError> {
+        if self.points == 0 {
+            return Err(ConfigError::Invalid(format!(
+                "layers[{index}].points must be greater than zero"
+            )));
+        }
+
+        Ok(LayerConfig {
+            stipple: self.stipple.try_into_options(self.points, self.seed)?,
+            render: self.render.try_into_render()?,
+        })
     }
 }
 
@@ -221,10 +301,14 @@ impl RawStippleConfig {
 
 impl RawRenderConfig {
     fn try_into_render(self) -> Result<RenderConfig, ConfigError> {
-        let modes = [self.dots.is_some(), self.route.is_some()]
-            .into_iter()
-            .filter(|present| *present)
-            .count();
+        let modes = [
+            self.dots.is_some(),
+            self.route.is_some(),
+            self.left_to_right_line.is_some(),
+        ]
+        .into_iter()
+        .filter(|present| *present)
+        .count();
 
         if modes != 1 {
             return Err(ConfigError::Invalid(
@@ -234,6 +318,8 @@ impl RawRenderConfig {
 
         if self.dots.is_some() {
             Ok(RenderConfig::Dots)
+        } else if self.left_to_right_line.is_some() {
+            Ok(RenderConfig::LeftToRightLine)
         } else {
             self.route.expect("checked above").try_into_render()
         }
@@ -350,6 +436,42 @@ passes = 3
     }
 
     #[test]
+    fn parses_layered_overlay_config() {
+        let raw = toml::from_str::<RawAppConfig>(
+            r#"
+[[layers]]
+points = 12000
+seed = 1
+
+[layers.stipple.edge_weighted]
+edge_bias = 1.0
+
+[layers.render.dots]
+
+[[layers]]
+points = 40000
+seed = 2
+
+[layers.stipple.edge_weighted]
+edge_bias = 0.25
+
+[layers.render.left_to_right_line]
+"#,
+        )
+        .unwrap();
+
+        let config = AppConfig::try_from(raw).unwrap();
+
+        assert_eq!(config.layers.len(), 2);
+        assert_eq!(config.layers[0].stipple.points, 12000);
+        assert_eq!(config.layers[0].stipple.edge_bias, 1.0);
+        assert_eq!(config.layers[0].render, RenderConfig::Dots);
+        assert_eq!(config.layers[1].stipple.points, 40000);
+        assert_eq!(config.layers[1].stipple.edge_bias, 0.25);
+        assert_eq!(config.layers[1].render, RenderConfig::LeftToRightLine);
+    }
+
+    #[test]
     fn bundled_configs_parse() {
         for path in [
             "configs/weighted_poisson_dots.toml",
@@ -357,6 +479,7 @@ passes = 3
             "configs/voronoi_portrait.toml",
             "configs/floyd_steinberg_dither.toml",
             "configs/edge_weighted_nearest.toml",
+            "configs/edge_outline_shading_overlay.toml",
         ] {
             load_config(path).unwrap_or_else(|error| panic!("{path}: {error}"));
         }

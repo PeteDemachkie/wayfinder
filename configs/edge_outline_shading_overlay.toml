@@ -1,0 +1,18 @@
+# Proof of concept for combining crisp edge discovery with denser tonal shading.
+
+[[layers]]
+points = 5000
+
+[layers.stipple.edge_weighted]
+edge_bias = 1.0
+
+[layers.render.dots]
+
+[[layers]]
+points = 10000
+
+[layers.stipple.edge_weighted]
+edge_bias = 0.0
+
+[layers.render.route.two_opt]
+passes = 10

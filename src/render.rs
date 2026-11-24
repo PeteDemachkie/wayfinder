@@ -66,6 +66,32 @@ pub fn render_stipple_route(
     render_pixel_path(&path, width, height)
 }
 
+pub fn render_stipple_left_to_right_line(
+    points: &[NormalizedPoint],
+    width: u32,
+    height: u32,
+) -> GrayImage {
+    let mut path = points_to_unique_pixels(points, width, height);
+    path.sort_unstable_by(|a, b| a.x.cmp(&b.x).then_with(|| a.y.cmp(&b.y)));
+
+    render_pixel_path(&path, width, height)
+}
+
+pub fn overlay_stipple_images(layers: &[GrayImage], width: u32, height: u32) -> GrayImage {
+    let mut output = ImageBuffer::from_pixel(width, height, Luma([255]));
+
+    for layer in layers {
+        for y in 0..height.min(layer.height()) {
+            for x in 0..width.min(layer.width()) {
+                let value = output.get_pixel(x, y)[0].min(layer.get_pixel(x, y)[0]);
+                output.put_pixel(x, y, Luma([value]));
+            }
+        }
+    }
+
+    output
+}
+
 fn points_to_unique_pixels(points: &[NormalizedPoint], width: u32, height: u32) -> Vec<PixelPoint> {
     let mut seen = HashSet::new();
     let mut pixels = Vec::with_capacity(points.len());
@@ -147,5 +173,34 @@ mod tests {
 
         assert_eq!(image.get_pixel(1, 1)[0], 0);
         assert_eq!(image.get_pixel(8, 8)[0], 0);
+    }
+
+    #[test]
+    fn left_to_right_line_sorts_points_before_drawing() {
+        let points = [
+            PixelPoint { x: 4, y: 0 }.to_normalized(5, 5),
+            PixelPoint { x: 0, y: 0 }.to_normalized(5, 5),
+            PixelPoint { x: 2, y: 0 }.to_normalized(5, 5),
+        ];
+
+        let image = render_stipple_left_to_right_line(&points, 5, 5);
+
+        assert_eq!(image.get_pixel(0, 0)[0], 0);
+        assert_eq!(image.get_pixel(1, 0)[0], 0);
+        assert_eq!(image.get_pixel(2, 0)[0], 0);
+        assert_eq!(image.get_pixel(3, 0)[0], 0);
+        assert_eq!(image.get_pixel(4, 0)[0], 0);
+    }
+
+    #[test]
+    fn overlay_uses_darkest_pixels() {
+        let first = render_stipple_image(&[PixelPoint { x: 0, y: 0 }.to_normalized(3, 3)], 3, 3);
+        let second = render_stipple_image(&[PixelPoint { x: 2, y: 2 }.to_normalized(3, 3)], 3, 3);
+
+        let image = overlay_stipple_images(&[first, second], 3, 3);
+
+        assert_eq!(image.get_pixel(0, 0)[0], 0);
+        assert_eq!(image.get_pixel(2, 2)[0], 0);
+        assert_eq!(image.get_pixel(1, 1)[0], 255);
     }
 }
